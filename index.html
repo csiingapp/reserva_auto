@@ -327,8 +327,9 @@
   </div>
 
   <footer>
-    Ingreso por lista de nombres · Reservas sincronizadas en tiempo real · Hecho para CSI · <b>v10.7</b>
+    Ingreso por lista de nombres · Reservas sincronizadas en tiempo real · Hecho para CSI · <b>v10.8</b>
     <!-- Solo la versión: la descripción del cambio queda acá, invisible en pantalla.
+         v10.8 · el odómetro descarta una lectura vieja más alta que otra posterior (rango imposible en devoluciones atrasadas)
          v10.7 · 1 persona: Rodrigo Taborda
          v10.6 · el odómetro valida contra la lectura más reciente, no la más alta
          v10.5 · 6 personas: Sebastián Rabelo, Juan Lorenz, Elisa Cooper, Mateo Gutierrez, Agustin Carlis y Pedro Rega
@@ -1640,7 +1641,12 @@ function lecturasKm(vehId, excluirId){
    Una devolución ATRASADA no se compara con el odómetro de hoy, sino con el
    que tenía el auto en esa fecha.                                            */
 function contextoKm(r){
-  const l=lecturasKm(r.vehiculo, r.id);
+  const todas=lecturasKm(r.vehiculo, r.id);
+  /* El odómetro nunca baja. Si una lectura quedó MÁS ALTA que otra cargada
+     después y para una fecha igual o posterior, la errada es la vieja: se
+     descarta, para que no arme un rango imposible ("entre 89.800 y 70.812"). */
+  const l=todas.filter(x=> !todas.some(y=> y!==x && (y.ts||0)>(x.ts||0) && y.km<x.km
+                                        && (!x.fecha || !y.fecha || y.fecha>=x.fecha)));
   const antes   = l.filter(x=>!x.fecha || x.fecha<=r.fecha);
   const despues = l.filter(x=>x.fecha && x.fecha>r.fecha);
   /* El piso es la lectura MÁS RECIENTE anterior, no la más alta. Si alguien
