@@ -327,8 +327,9 @@
   </div>
 
   <footer>
-    Ingreso por lista de nombres · Reservas sincronizadas en tiempo real · Hecho para CSI · <b>v10.8</b>
+    Ingreso por lista de nombres · Reservas sincronizadas en tiempo real · Hecho para CSI · <b>v10.9</b>
     <!-- Solo la versión: la descripción del cambio queda acá, invisible en pantalla.
+         v10.9 · número de actividad opcional junto al CC, editable después de reservar
          v10.8 · el odómetro descarta una lectura vieja más alta que otra posterior (rango imposible en devoluciones atrasadas)
          v10.7 · 1 persona: Rodrigo Taborda
          v10.6 · el odómetro valida contra la lectura más reciente, no la más alta
@@ -2375,7 +2376,7 @@ function renderDia(){
   $("diaBody").innerHTML = Object.values(grupos).sort((a,b)=>a[0].vehiculo.localeCompare(b[0].vehiculo)).map(g=>{
     const r=g[0], v=veh(r.vehiculo), bl=g.map(x=>x.bloque);
     const mio=esMia(r), dev=g.every(x=>x.devuelto), est=estadoDevolucion(r);
-    const tags=[`<span class="tag cc">CC ${esc(r.cc||"—")}</span>`,
+    const tags=[`<span class="tag cc">CC ${esc(etiquetaCC(r))}</span>`,
                 `<span class="tag hora">🕐 ${dev?"debía devolver":"devuelve"} ${demoraDeDias(r)?fechaCorta(fechaLimite(r))+" ":""}${esc(horaLimite(r))}</span>`];
     if(r.demoraHora && !dev) tags.push(`<span class="tag demora">🕒 ${demoraDeDias(r)?`vuelve ${fechaCorta(r.demoraFecha)} ${esc(r.demoraHora)}`:"demora avisada"} · ${esc(r.demoraMotivo||"")}</span>`);
     if(dev){
@@ -2395,6 +2396,7 @@ function renderDia(){
     if(!dev && mio) acts.push(`<button class="btn ghost tiny" data-cal="${esc(r.id)}">📅 Recordarme</button>`);
     if(r.cambioVehiculo && r.vehiculoOriginal) tags.push(`<span class="tag demora">🔁 cambio de vehículo · tenía reservado ${esc(veh(r.vehiculoOriginal)?veh(r.vehiculoOriginal).nombre:r.vehiculoOriginal)}</span>`);
     if(!dev && puedeCambiarVehiculo(r)) acts.push(`<button class="btn ghost tiny" data-cambio="${esc(r.id)}">🔁 ${mio?"Me dieron otro auto":"Cambiar vehículo"}</button>`);
+    if(mio||soyAdmin()) acts.push(`<button class="btn ghost tiny" data-cc="${esc(r.id)}">✏️ CC / actividad</button>`);
     if(mio||soyAdmin()) acts.push(`<button class="btn ghost tiny" data-del="${esc(r.id)}">Cancelar</button>`);
     if(dev) acts.push(`<button class="btn ghost tiny" data-ver="${esc(r.id)}">Ver detalle</button>`);
     return `<div class="row${!dev&&est==="atrasada"?" late":""}">
@@ -2424,7 +2426,7 @@ function renderAvisoMio(){
       return `<div class="row">
         <div class="row-main">
           <div class="row-nm">${v?v.emoji:"🚗"} ${esc(v?v.nombre:r.vehiculo)} · devolución ${demoraDeDias(r)?`${fechaCorta(r.demoraFecha)} `:""}${esc(horaLimite(r))}</div>
-          <div class="row-meta">${fechaLarga(r.fecha)} · CC ${esc(r.cc||"—")}${
+          <div class="row-meta">${fechaLarga(r.fecha)} · CC ${esc(etiquetaCC(r))}${
             r.demoraHora?(demoraDeDias(r)?` · avisaste que volvés el ${fechaLarga(r.demoraFecha)}`:" · demora avisada"):""}</div>
           ${sig?`<div class="espera">🤝 Después de vos lo usa <b>${esc(sig.nombre)}</b>, ${fechaLarga(sig.fecha)} a las ${inicioDe(sig)}.</div>`
                :`<div class="espera">Nadie lo tiene reservado después. Igual dejá registrada la devolución.</div>`}
@@ -2699,9 +2701,17 @@ function agruparUsos(datos){
 /* Centros de costo de una salida, con su porcentaje.
    Si no hay reparto, es uno solo al 100%.                       */
 function ccsDe(r){
-  const l=(r && r.ccs && r.ccs.length) ? r.ccs : [{cc:(r&&r.cc)||"—", pct:100}];
+  const l=(r && r.ccs && r.ccs.length) ? r.ccs : [{cc:(r&&r.cc)||"—", pct:100, act:(r&&r.actividad)||""}];
   const suma=l.reduce((a,x)=>a+(x.pct||0),0) || 100;
-  return l.map(x=>({ cc:(x.cc||"—").toUpperCase(), pct:(x.pct||0)*100/suma }));
+  return l.map(x=>({ cc:(x.cc||"—").toUpperCase(), pct:(x.pct||0)*100/suma, act:(x.act||"").trim() }));
+}
+/* Texto del CC con su número de actividad, cuando se cargó.
+   La actividad es opcional: si no está, se muestra solo el CC. */
+const ccConAct=(cc, act)=> `${cc||"—"}${act?` · Act. ${act}`:""}`;
+function etiquetaCC(r){
+  const l=ccsDe(r);
+  if(l.length<2) return ccConAct(l[0].cc, l[0].act);
+  return l.map(x=>`${ccConAct(x.cc, x.act)} (${Math.round(x.pct)}%)`).join(" + ");
 }
 /* A qué CC va un gasto puntual: el indicado al devolver, o el principal */
 const ccGasto=(r, campo)=> ((r && r[campo]) || (r && r.cc) || "—").toUpperCase();
@@ -3075,7 +3085,7 @@ function avisarDeuda(deudas){
     <div class="rowlist">${deudas.map(r=>{ const v=veh(r.vehiculo);
       return `<div class="row late"><div class="row-main">
         <div class="row-nm">${v?v.emoji:"🚗"} ${esc(v?v.nombre:r.vehiculo)}</div>
-        <div class="row-meta">${fechaLarga(r.fecha)} · CC ${esc(r.cc||"—")} · comprometido ${esc(horaLimite(r))}</div></div>
+        <div class="row-meta">${fechaLarga(r.fecha)} · CC ${esc(etiquetaCC(r))} · comprometido ${esc(horaLimite(r))}</div></div>
         <div class="row-acts"><button class="btn ok tiny" data-dev="${esc(r.id)}">Registrar devolución</button></div></div>`;
     }).join("")}</div>
     <div class="hint" style="margin-top:12px">Registrala y vas a poder reservar de nuevo. Si no la hiciste vos o hay un error, pedile a un administrador que la cierre.</div>
@@ -3260,6 +3270,8 @@ function pedirDatosReserva(){
           <div class="fgrid">
             <div class="frow"><label class="fld">Centro de costo *</label>
               <input id="ftCC${i}" type="text" list="ccList" placeholder="Ej: II2610" autocomplete="off" /></div>
+            <div class="frow"><label class="fld">Actividad (opcional)</label>
+              <input id="ftAct${i}" type="text" placeholder="Ej: 2494" autocomplete="off" /></div>
             <div class="frow"><label class="fld">¿A qué hora lo devolvés? *</label>
               <input id="ftHora${i}" type="time" value="${esc(CONFIG.horaDevolucionSugerida||"17:30")}" /></div>
           </div>
@@ -3278,11 +3290,18 @@ function pedirDatosReserva(){
         <select id="fMotExt"><option value="">Elegí…</option>${CONFIG.motivosExtension.map(m=>`<option>${m}</option>`).join("")}</select></div>`:""}</div>
     ${sig && sig.ownerUid!==state.uid ? `<div class="aviso-box">🤝 Después de tu turno lo usa <b>${esc(sig.nombre)}</b>, ${fechaLarga(sig.fecha)} a las ${inicioDe(sig)}. Tenelo en cuenta al elegir la hora de devolución.</div>`:""}
     <div id="fCCGlobal">
-      <div class="frow">
-        <label class="fld">Centro de costo (CC) del proyecto *</label>
-        <input id="fCC" type="text" list="ccList" placeholder="Ej: II2610, VT2216, AS2408…" autocomplete="off" />
-        ${ccOptions()}
-        <div class="hint">Si el CC es nuevo, escribilo igual: queda guardado para la próxima.</div>
+      <div class="fgrid">
+        <div class="frow">
+          <label class="fld">Centro de costo (CC) del proyecto *</label>
+          <input id="fCC" type="text" list="ccList" placeholder="Ej: II2610, VT2216, AS2408…" autocomplete="off" />
+          ${ccOptions()}
+          <div class="hint">Si el CC es nuevo, escribilo igual: queda guardado para la próxima.</div>
+        </div>
+        <div class="frow">
+          <label class="fld">Actividad del CC (opcional)</label>
+          <input id="fAct" type="text" placeholder="Ej: 2494" autocomplete="off" />
+          <div class="hint">Si no la sabés ahora, dejala vacía: se puede agregar después.</div>
+        </div>
       </div>
       <div class="frow">
         <label class="opt" style="max-width:340px"><input type="checkbox" id="fDosCC" /><span>El viaje se reparte entre dos proyectos</span></label>
@@ -3291,6 +3310,8 @@ function pedirDatosReserva(){
         <div class="fgrid">
           <div class="frow"><label class="fld">Segundo centro de costo *</label>
             <input id="fCC2" type="text" list="ccList" placeholder="Ej: AS2408" autocomplete="off" /></div>
+          <div class="frow"><label class="fld">Actividad del segundo CC (opcional)</label>
+            <input id="fAct2" type="text" placeholder="Ej: 1180" autocomplete="off" /></div>
           <div class="frow"><label class="fld">¿Qué parte le toca al primero? *</label>
             <select id="fPct">${[90,80,75,70,60,50,40,30,25,20,10].map(n=>`<option value="${n}"${n===50?" selected":""}>${n}% / ${100-n}%</option>`).join("")}</select></div>
         </div>
@@ -3373,11 +3394,12 @@ async function guardarReserva(){
   if(porSalida){
     for(let i=0;i<TR.length;i++){
       const c=(($("ftCC"+i)||{}).value||"").trim().toUpperCase();
+      const ac=(($("ftAct"+i)||{}).value||"").trim();
       const h=(($("ftHora"+i)||{}).value||"").trim();
       const etq = TR[i].length>1 ? `${fechaCorta(TR[i][0])} al ${fechaCorta(TR[i][TR[i].length-1])}` : fechaCorta(TR[i][0]);
       if(!c){ $("mMsg").textContent=`Falta el centro de costo de la salida del ${etq}.`; return; }
       if(!h){ $("mMsg").textContent=`Falta la hora de devolución de la salida del ${etq}.`; return; }
-      datosTramo.push({ dias:new Set(TR[i]), cc:c, hora:h });
+      datosTramo.push({ dias:new Set(TR[i]), cc:c, act:ac, hora:h });
     }
   }
   const datosDe=(dia)=>{
@@ -3385,14 +3407,17 @@ async function guardarReserva(){
     return t || null;
   };
   const cc=porSalida ? datosTramo[0].cc : ($("fCC").value||"").trim().toUpperCase();
+  /* Número de actividad asociado al CC: dato opcional */
+  const act=porSalida ? datosTramo[0].act : (($("fAct")||{}).value||"").trim();
   /* Reparto entre dos proyectos */
   let repartoCC=null;
   if($("fDosCC") && $("fDosCC").checked){
     const cc2=($("fCC2").value||"").trim().toUpperCase();
+    const act2=(($("fAct2")||{}).value||"").trim();
     const pct=parseInt($("fPct").value||"50",10);
     if(!cc2){ $("mMsg").textContent="Escribí el segundo centro de costo."; return; }
     if(cc2===cc){ $("mMsg").textContent="Los dos centros de costo son el mismo."; return; }
-    repartoCC=[{cc, pct}, {cc:cc2, pct:100-pct}];
+    repartoCC=[{cc, pct, act}, {cc:cc2, pct:100-pct, act:act2}];
   }
   if(!cc){ $("mMsg").textContent="El centro de costo es obligatorio."; return; }
   const horaDev=$("fHora").value||"";
@@ -3438,7 +3463,7 @@ async function guardarReserva(){
       while(state.agenda.some(x=>x.id===id)){ n++; id=`${base}__${n}`; }
       const dt=datosDe(dia);
       const data={ id, fecha:dia, vehiculo:vehId, bloque:bid,
-        cc: dt?dt.cc:cc, ccs: (!dt && repartoCC) ? repartoCC : null,
+        cc: dt?dt.cc:cc, actividad: dt?(dt.act||""):act, ccs: (!dt && repartoCC) ? repartoCC : null,
         horaDevolucion: dt?dt.hora:horaDev,
         nombre:dueno.nombre, ownerUid:dueno.email, creado:Date.now(),
         cargadaPor: paraOtro ? state.nombre : "",
@@ -3547,6 +3572,70 @@ function abrirDemora(id){
       <button class="btn ghost" data-close>Cancelar</button>
       <button id="xOk" class="btn">Avisar</button>
     </div>`, ()=>{ $("xOk").addEventListener("click", ()=>guardarDemora(r, sig, tel)); });
+}
+/* Corregir el centro de costo y el número de actividad de una salida ya cargada.
+   El cambio se aplica a todos los días de esa salida, no al día suelto.        */
+function abrirEditarCC(id){
+  const r=buscarReserva(id); if(!r){ toast("No encontramos esa reserva."); return; }
+  if(!puedeGestionar(r)){ toast(`Esa reserva es de ${primerNombre(r.nombre)}. La corrige esa persona o un administrador.`); return; }
+  const v=veh(r.vehiculo), L=ccsDe(r), DOS=L.length>1, TRAMO=diasDelTramo(r);
+  abrirModal(`
+    <div class="pintitle">✏️ Centro de costo y actividad</div>
+    <p class="pinsub">${v?v.emoji:"🚗"} ${esc(v?v.nombre:r.vehiculo)} · ${esc(r.nombre)}<br>${
+      TRAMO.length>1 ? `${fechaLarga(TRAMO[0])} al ${fechaLarga(TRAMO[TRAMO.length-1])} · <b>${TRAMO.length} días</b>` : fechaLarga(r.fecha)}</p>
+    ${TRAMO.length>1?`<div class="aviso-box">🗓️ El cambio se aplica a <b>los ${TRAMO.length} días</b> de esta salida.</div>`:""}
+    <div class="fgrid">
+      <div class="frow"><label class="fld">Centro de costo *</label>
+        <input id="eCC" type="text" list="ccList" value="${esc(L[0].cc==="—"?"":L[0].cc)}" autocomplete="off" />
+        ${ccOptions()}</div>
+      <div class="frow"><label class="fld">Actividad (opcional)</label>
+        <input id="eAct" type="text" placeholder="Ej: 2494" value="${esc(L[0].act||"")}" autocomplete="off" /></div>
+    </div>
+    ${DOS?`<div class="fgrid">
+      <div class="frow"><label class="fld">Segundo centro de costo *</label>
+        <input id="eCC2" type="text" list="ccList" value="${esc(L[1].cc==="—"?"":L[1].cc)}" autocomplete="off" /></div>
+      <div class="frow"><label class="fld">Actividad del segundo CC (opcional)</label>
+        <input id="eAct2" type="text" placeholder="Ej: 1180" value="${esc(L[1].act||"")}" autocomplete="off" /></div>
+      <div class="frow"><label class="fld">¿Qué parte le toca al primero? *</label>
+        <select id="ePct">${[90,80,75,70,60,50,40,30,25,20,10].map(n=>
+          `<option value="${n}"${n===Math.round(L[0].pct)?" selected":""}>${n}% / ${100-n}%</option>`).join("")}</select></div>
+    </div>
+    <div class="hint">El reparto entre proyectos se define al reservar. Acá se corrigen los códigos y los porcentajes.</div>`:""}
+    <div class="pinmsg" id="eMsg"></div>
+    <div class="pinactions">
+      <button class="btn ghost" data-close>Cancelar</button>
+      <button id="eOk" class="btn">Guardar</button>
+    </div>`, ()=>{ $("eOk").addEventListener("click", ()=>guardarEditarCC(r, DOS)); $("eCC").focus(); });
+}
+async function guardarEditarCC(r, DOS){
+  if(!puedeGestionar(r)){ cerrarModal(); toast("No podés corregir esa reserva."); return; }
+  const cc=($("eCC").value||"").trim().toUpperCase();
+  const act=($("eAct").value||"").trim();
+  if(!cc){ $("eMsg").textContent="El centro de costo es obligatorio."; return; }
+  let ccs=null;
+  if(DOS){
+    const cc2=($("eCC2").value||"").trim().toUpperCase();
+    const act2=($("eAct2").value||"").trim();
+    const pct=parseInt($("ePct").value||"50",10);
+    if(!cc2){ $("eMsg").textContent="Escribí el segundo centro de costo."; return; }
+    if(cc2===cc){ $("eMsg").textContent="Los dos centros de costo son el mismo."; return; }
+    ccs=[{cc, pct, act}, {cc:cc2, pct:100-pct, act:act2}];
+  }
+  $("eOk").disabled=true;
+  const filas=hermanas(r);
+  let fallo=false;
+  for(const x of filas){
+    try{ await Store.actualizar(x.id, { cc, actividad:act, ccs }); }
+    catch(e){ console.error(e); fallo=true; }
+  }
+  /* Los CC nuevos quedan en el catálogo para la próxima vez */
+  for(const c of (ccs? ccs.map(x=>x.cc) : [cc])){
+    try{ const ex=state.ccs.find(y=>y.codigo===c);
+      await Store.addCC(c, { codigo:c, usos:((ex&&ex.usos)||0), ultimoUso:Date.now(), ultimaPersona:state.nombre }); }catch(e){}
+  }
+  cerrarModal(); derivarDia(); renderAutos(); renderDia();
+  toast(fallo ? "Se guardó con errores: revisá la reserva."
+              : `Actualizado: ${ccConAct(cc, act)}${ccs?` + ${ccConAct(ccs[1].cc, ccs[1].act)}`:""}.`);
 }
 function diasEntre(desde, hasta){
   const out=[]; const d=new Date(`${desde}T12:00:00`), f=new Date(`${hasta}T12:00:00`);
@@ -3821,7 +3910,7 @@ function verDetalle(id){
     <div class="pintitle">${v?v.emoji:"🚗"} ${esc(v?v.nombre:r.vehiculo)}</div>
     <p class="pinsub">${fechaLarga(r.fecha)} · ${esc(r.nombre)}</p>
     <div class="rowlist">
-      <div class="row"><div class="row-main"><div class="row-nm">Centro de costo</div><div class="row-meta">${esc(r.cc||"—")}</div></div></div>
+      <div class="row"><div class="row-main"><div class="row-nm">Centro de costo</div><div class="row-meta">${esc(etiquetaCC(r))}</div></div></div>
       <div class="row"><div class="row-main"><div class="row-nm">Horarios</div><div class="row-meta">
         Comprometido: ${fechaLarga(r.fecha)} ${esc(r.horaDevolucion||"—")}${
           r.demoraHora?`<br>Demora avisada: ${demoraDeDias(r)?fechaLarga(r.demoraFecha)+" ":""}${esc(r.demoraHora)} (${esc(r.demoraMotivo||"")})`:""}<br>
@@ -4288,6 +4377,7 @@ document.body.addEventListener("click", e=>{
   const d=e.target.closest("[data-dev]");    if(d){ abrirDevolucion(d.dataset.dev); return; }
   const x=e.target.closest("[data-demora]"); if(x){ abrirDemora(x.dataset.demora); return; }
   const c=e.target.closest("[data-cal]");    if(c){ menuCalendario(c.dataset.cal); return; }
+  const ec=e.target.closest("[data-cc]");    if(ec){ abrirEditarCC(ec.dataset.cc); return; }
   const q=e.target.closest("[data-del]");    if(q){ cancelarReserva(q.dataset.del); return; }
   const v=e.target.closest("[data-ver]");    if(v){ verDetalle(v.dataset.ver); return; }
   const pe=e.target.closest("[data-pedirext]"); if(pe){ abrirPedidoExterno(); return; }
